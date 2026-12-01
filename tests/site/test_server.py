@@ -20,11 +20,12 @@ from arbkit.site.store import Store
 def served(tmp_path, monkeypatch):
     servers = []
 
-    def start(default):
+    def start(default, shown=""):
         if default is None:
             monkeypatch.delenv("ARB_CHAIN", raising=False)
         else:
             monkeypatch.setenv("ARB_CHAIN", default)
+        monkeypatch.setenv("ARB_SITE_CHAINS", shown)  # "" = every chain, whatever a local .env says
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Store(tmp_path)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
@@ -50,6 +51,60 @@ def test_chain_list_names_the_default_chain_from_arb_chain(served):
     assert data["default"] == "robinhood"
     assert [c["name"] for c in data["chains"]] == list_chains()
     assert headers["Cache-Control"] == "no-store"
+
+
+def test_a_site_can_show_some_chains_and_point_to_the_repository_for_the_rest(served):
+    base = served("bsc", shown="ethereum, Base")
+    data = json.loads(fetch(base + "/api/chains")[2])
+    assert [c["name"] for c in data["chains"]] == ["base", "ethereum"]
+    assert data["default"] == "base"  # the wanted default is not shown: the built-in one
+    assert sorted(data["code_only"]) == sorted(set(list_chains()) - {"base", "ethereum"})
+    assert data["repo"] == "https://github.com/HarshMPareek/mevfinder"
+    # a chain that is not shown is not served: no API, and its old addresses lead to the Other chains page
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        fetch(base + "/api/bsc/overview")
+    assert refused.value.code == 404
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    for path in ("/bsc", "/bsc/txs", f"/robinhood/bot/0x{'ab' * 20}", "/arbitrum/"):
+        with pytest.raises(urllib.error.HTTPError) as moved:
+            opener.open(base + path, timeout=5)
+        assert moved.value.code == 301 and moved.value.headers["Location"] == "/chains", path
+    status, _, body = fetch(base + "/chains")
+    page = body.decode()
+    assert status == 200 and "https://github.com/HarshMPareek/mevfinder" in page
+    assert (
+        "BSC, Arbitrum, Optimism and Robinhood Chain" in page and "This site shows Ethereum and Base." in page
+    )
+    home = fetch(base + "/")[2].decode()
+    assert "<title>MEV Finder: Live MEV &amp; Arbitrage Tracker for Ethereum and Base</title>" in home
+    assert 'href="/chains"' in home and 'href="/bsc"' not in home
+    sitemap = fetch(base + "/sitemap.xml")[2].decode()
+    assert "/chains</loc>" in sitemap and "/base</loc>" in sitemap and "/bsc" not in sitemap
+    guide = fetch(base + "/llms.txt")[2].decode()
+    assert "live on Ethereum and Base." in guide and "/bsc" not in guide and "[Other chains]" in guide
+
+
+def test_a_site_that_shows_every_chain_has_no_other_chains_page(served):
+    base = served(None)
+    data = json.loads(fetch(base + "/api/chains")[2])
+    assert data["code_only"] == [] and [c["name"] for c in data["chains"]] == list_chains()
+    with pytest.raises(urllib.error.HTTPError) as missing:
+        fetch(base + "/chains")
+    assert missing.value.code == 404
+    assert "/chains</loc>" not in fetch(base + "/sitemap.xml")[2].decode()
+    assert "[Other chains]" not in fetch(base + "/llms.txt")[2].decode()
+    assert "Tracker on 6 Chains</title>" in fetch(base + "/")[2].decode()
+
+
+def test_a_site_refuses_to_start_on_a_chain_name_it_does_not_know(tmp_path, monkeypatch):
+    monkeypatch.setenv("ARB_SITE_CHAINS", "ethereum,bse")
+    with pytest.raises(ValueError, match="bse"):
+        Store(tmp_path)
 
 
 def test_unknown_default_chain_falls_back_to_the_built_in_default(served):

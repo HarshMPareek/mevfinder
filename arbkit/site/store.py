@@ -1,5 +1,5 @@
-"""Every chain's data for the server (live SQLite stores when present, else saved reports) and the per-visitor
-rate limit of the public site."""
+"""Every chain's data for the server (live SQLite stores when present, else saved reports), which chains a site shows,
+and the per-visitor rate limit of the public site."""
 
 from __future__ import annotations
 
@@ -16,6 +16,21 @@ from arbkit.site.jobs import JobManager
 from arbkit.site.reports import ChainData
 
 PUBLIC_RATE = (240, 60.0)  # API requests per window (seconds) per client address
+
+
+def site_chains() -> list[str]:
+    """The chains this site shows: every chain under chains/, or only the ones named in $ARB_SITE_CHAINS (comma
+    separated, also read from .env) for a site that runs nodes for some of them. The others stay in the code; the site
+    names them on its Other chains page with a link to the repository."""
+    load_dotenv(ROOT / ".env", override=False)
+    every = list_chains()
+    wanted = [c.strip().lower() for c in os.environ.get("ARB_SITE_CHAINS", "").split(",") if c.strip()]
+    unknown = [c for c in wanted if c not in every]
+    if unknown:
+        raise ValueError(
+            f"ARB_SITE_CHAINS names unknown chain(s) {', '.join(unknown)}. Available: {', '.join(every)}."
+        )
+    return [c for c in every if c in wanted] if wanted else every
 
 
 class RateLimiter:
@@ -46,10 +61,11 @@ class Store:
         self.public = public
         self.live_db = live_db
         self.limiter = RateLimiter(*PUBLIC_RATE)
-        self.chains = {name: self._chain(name) for name in list_chains()}
+        self.chains = {name: self._chain(name) for name in site_chains()}
+        # chains the code supports that this site does not show (ARB_SITE_CHAINS): named on /chains, never served
+        self.code_only = [name for name in list_chains() if name not in self.chains]
         self.jobs = JobManager(reports_root if reports_root != ROOT / "reports" else None)
         # The chain a fresh browser opens on: the same one `./arb` uses when --chain is omitted.
-        load_dotenv(ROOT / ".env", override=False)
         wanted = (os.environ.get("ARB_CHAIN") or DEFAULT_CHAIN, DEFAULT_CHAIN, *self.chains)
         self.default_chain = next((name for name in wanted if name in self.chains), None)
 

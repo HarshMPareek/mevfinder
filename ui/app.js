@@ -4,7 +4,7 @@
 (() => {
   const $ = (sel, root = document) => root.querySelector(sel);
   const UI = window.ArbUI;
-  const state = { chains: [], chain: null, public: false, overview: {}, limit: 100, window: "7d" };
+  const state = { chains: [], codeOnly: [], repo: "", chain: null, public: false, overview: {}, limit: 100, window: "7d" };
   // rolling windows a visitor can pick; the API counts each from the top of an hour (the exact start is shown)
   const WINDOWS = [["24h", "24 h", "Last 24 hours"], ["3d", "3 days", "Last 3 days"], ["7d", "7 days", "Last 7 days"]];
   try { const w = localStorage.getItem("arb-window"); if (WINDOWS.some((x) => x[0] === w)) state.window = w; } catch (e) { /* storage unavailable */ }
@@ -28,6 +28,10 @@
   const chainOf = () => state.chains.find((c) => c.name === state.chain) || {};
   const NAMES = { bsc: "BSC", robinhood: "Robinhood Chain", optimism: "Optimism", ethereum: "Ethereum", base: "Base", arbitrum: "Arbitrum" };
   const title = (s) => NAMES[s] || String(s || "").replace(/\b\w/g, (c) => c.toUpperCase());
+  const ORDER = ["ethereum", "base", "bsc", "arbitrum", "optimism", "robinhood"];  // arbkit/site/seo.py NAMES
+  const rank = (n) => (ORDER.indexOf(n) + 1) || ORDER.length + 1;
+  // "Ethereum and Base", "BSC, Arbitrum, Optimism and Robinhood Chain" (arbkit/site/seo.py names)
+  const nameList = (list) => { const l = list.slice().sort((a, b) => rank(a) - rank(b)).map(title); return l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l[l.length - 1]}` : l.join(""); };
   const ext = (kind, value) => { const base = chainOf()[`explorer_${kind}`]; return base ? `<a href="${esc(base + value)}" target="_blank" rel="noopener">${esc(chainOf().explorer_name || "Explorer")} ↗</a>` : ""; };
   const ICON = {
     gross: `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d='M4 7c0-1.4 3.6-2.5 8-2.5s8 1.1 8 2.5-3.6 2.5-8 2.5S4 8.4 4 7zm0 0v5c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5V7m-16 5v5c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-5'/></svg>`,
@@ -541,6 +545,16 @@
       <section class="card contact"><h2>Write to us</h2><p><a class="contact-mail" href="mailto:info@mevfinder.com">info@mevfinder.com</a></p><p class="muted">For any collaboration, write to us. For any transaction, include its hash and chain so we can read it on chain.</p></section>`);
   }
 
+  // ---- other chains: in the code, not shown by this site (ARB_SITE_CHAINS) --------------------------------------
+  function pageChains() {
+    const repo = esc(state.repo);
+    main(`<div class="page-head"><h1>Other chains</h1><p>This site shows ${esc(nameList(state.chains.map((c) => c.name)))}.</p></div>
+      <section class="card contact"><h2>${esc(nameList(state.codeOnly))}</h2>
+        <p>The MEV Finder code is open source and supports these chains too. Get it from the repository and run it with your own node.</p>
+        <p><a class="repo-link" href="${repo}" target="_blank" rel="noopener">${esc(state.repo.replace(/^https?:\/\//, ""))} ↗</a></p>
+        <p class="muted">${state.chains.map((c) => c.name).sort((a, b) => rank(a) - rank(b)).map((n) => `<a href="/${esc(n)}">${esc(title(n))} overview</a>`).join(" · ")}</p></section>`);
+  }
+
   // ---- routing ---------------------------------------------------------------------------------------------------
   async function route() {
     // real paths (/base, /base/txs) are what search engines index; #/ routes from older links still work
@@ -552,7 +566,11 @@
     stopPlayer(); stopPlayer = () => {};
     window.ArbBuddyFact = null;
     try {
-      $("#strip").hidden = parts[0] === "learn" || parts[0] === "contact";
+      // a chain this site does not show (an older link): the page that says where it can be had
+      if (state.codeOnly.includes(parts[0])) { history.replaceState(null, "", "/chains"); parts.splice(0, parts.length, "chains"); }
+      const otherChains = parts[0] === "chains" && state.codeOnly.length > 0;
+      $("#strip").hidden = parts[0] === "learn" || parts[0] === "contact" || otherChains;
+      if (otherChains) { setNav(""); $("#chain").value = state.chain; document.title = "Other Chains in the Open-Source Code | MEV Finder"; return pageChains(); }
       if (parts[0] === "learn") { setNav("learn"); return parts[1] ? await pageArticle(parts[1]) : await pageLearn(); }
       if (parts[0] === "contact") { setNav("contact"); document.title = "Contact MEV Finder"; return pageContact(); }
       const chain = state.chains.some((c) => c.name === parts[0]) ? parts[0] : state.chain;
@@ -564,7 +582,8 @@
       try { localStorage.setItem("arb-chain", chain); } catch (e) { /* storage unavailable */ }
       const PAGE_TITLES = { overview: "MEV & Arbitrage Tracker", txs: "MEV Transactions", blocks: "Blocks", bots: "MEV Bots" };
       // the home page keeps its own title (search engines read the title after the app has run)
-      document.title = isHome ? "MEV Finder: Live MEV & Arbitrage Tracker on 6 Chains"
+      const shown = state.chains.map((c) => c.name);  // arbkit/site/seo.py home_title
+      document.title = isHome ? `MEV Finder: Live MEV & Arbitrage Tracker ${shown.length <= 2 ? "for " + nameList(shown) : "on " + shown.length + " Chains"}`
         : `${title(chain)} ${PAGE_TITLES[parts[1] || "overview"] || "MEV"} | MEV Finder`;
       renderStrip();
       const page = parts[1] || "overview";
@@ -590,7 +609,7 @@
     else if (/^\d+$/.test(v)) location.hash = `#/${state.chain}/block/${v}`;
     else $("#search-input").setCustomValidity("Enter a block number or a 66-character transaction hash"), $("#search-input").reportValidity(), $("#search-input").setCustomValidity("");
   });
-  $("#chain").addEventListener("change", (ev) => { go(`/${ev.target.value}`); });
+  $("#chain").addEventListener("change", (ev) => { go(ev.target.value ? `/${ev.target.value}` : "/chains"); });
   // in-page navigation for the site's own paths: no reload, real URLs in the address bar and for crawlers
   function go(href) { history.pushState(null, "", href); route(); window.scrollTo(0, 0); }
   document.addEventListener("click", (ev) => {
@@ -619,12 +638,15 @@
       const [config, data] = await Promise.all([api("/api/config").catch(() => ({ public: false })), api("/api/chains")]);
       state.public = !!config.public;
       state.chains = data.chains;
+      state.codeOnly = data.code_only || [];
+      state.repo = data.repo || "";
       let saved = null; try { saved = localStorage.getItem("arb-chain"); } catch (e) { /* storage unavailable */ }
       const known = (n) => state.chains.some((c) => c.name === n);
       state.chain = [saved, data.default, (state.chains.find((c) => c.cycles) || {}).name, (state.chains[0] || {}).name].find(known);
-      $("#chain").innerHTML = state.chains.map((c) => `<option value="${esc(c.name)}">${esc(title(c.name))}</option>`).join("");
+      $("#chain").innerHTML = state.chains.map((c) => `<option value="${esc(c.name)}">${esc(title(c.name))}</option>`).join("")
+        + (state.codeOnly.length ? `<option value="">Other chains…</option>` : "");
       $("#chain").value = state.chain;
-      $("#footer").innerHTML = `<span class="muted">MEV Finder (beta): live and checked against raw receipts, still being improved</span><a href="/contact">Contact</a><a href="mailto:info@mevfinder.com">info@mevfinder.com</a>${state.public ? "" : `<a href="/explorer">Ops explorer (scans, proofs)</a>`}`;
+      $("#footer").innerHTML = `<span class="muted">MEV Finder (beta): live and checked against raw receipts, still being improved</span><a href="/contact">Contact</a><a href="mailto:info@mevfinder.com">info@mevfinder.com</a>${state.codeOnly.length ? `<span class="muted">${esc(nameList(state.codeOnly))}: in the <a href="${esc(state.repo)}" target="_blank" rel="noopener">open-source code ↗</a></span>` : ""}${state.public ? "" : `<a href="/explorer">Ops explorer (scans, proofs)</a>`}`;
       await route();
     } catch (e) { failed(`The API is not reachable: ${e.message}`); }
   })();

@@ -60,6 +60,28 @@ def test_contact_robots_and_sitemap():
     )
 
 
+class TwoOfSix(Store):
+    chains = {"base": 1, "ethereum": 1}
+    code_only = ["arbitrum", "bsc", "optimism", "robinhood"]
+
+
+def test_a_site_showing_some_chains_names_the_rest_and_links_the_repository():
+    two = TwoOfSix()
+    home = seo.render(seo.template(UI), seo.page_for("/", two))
+    assert "<title>MEV Finder: Live MEV &amp; Arbitrage Tracker for Ethereum and Base</title>" in home
+    assert "BSC, Arbitrum, Optimism and Robinhood Chain: not shown here" in home and 'href="/chains"' in home
+    other = seo.render(seo.template(UI), seo.page_for("/chains", two))
+    assert '<link rel="canonical" href="https://mevfinder.com/chains">' in other
+    assert f'<a href="{seo.REPO_URL}">' in other and "This site shows Ethereum and Base." in other
+    assert seo.page_for("/bsc", two) is None  # not a page of this site (the server redirects it to /chains)
+    assert "<loc>https://mevfinder.com/chains</loc>" in seo.sitemap_xml(two)
+    assert seo.REPO_URL in seo.llms_txt(two) and "`base`, `ethereum`" not in seo.llms_txt(two)
+    # a site that shows every chain has no such page and says how many chains it covers
+    assert seo.page_for("/chains", Store()) is None and "/chains" not in seo.sitemap_xml(Store())
+    assert seo.home_title(["base"]) == "MEV Finder: Live MEV & Arbitrage Tracker for Base"
+    assert seo.home_title(list(seo.NAMES)) == "MEV Finder: Live MEV & Arbitrage Tracker on 6 Chains"
+
+
 def test_assets_are_versioned_for_long_caching():
     html = seo.render(seo.template(UI), seo.page_for("/base", Store()), "123")
     assert '"/app.js?v=123"' in html and '"/style.css?v=123"' in html

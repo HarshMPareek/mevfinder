@@ -2,7 +2,8 @@
 
     /api/config                         public or private server
     /api/learn, /api/learn/<slug>       Learn articles
-    /api/chains                         every chain's summary over the site's window
+    /api/chains                         every shown chain's summary over the site's window; `code_only`: chains the
+                                        code supports that this site does not show, `repo`: where to get the code
     /api/<chain>/overview               summary, daily figures, top bots, recent rows, economics (window=24h|3d|7d|all)
     /api/<chain>/txs                    rows (type, min_usd, sort, limit, offset, window)
     /api/<chain>/blocks                 blocks (sort, limit, offset, window)
@@ -27,6 +28,7 @@ from typing import Any, Callable
 from arbkit.chain.settings import Settings
 from arbkit.site.jobs import locate, parse_blocks_text
 from arbkit.site.learn import learn_articles
+from arbkit.site.seo import REPO_URL
 from arbkit.site.store import Store
 from arbkit.site.views import public_figures
 from arbkit.site.windows import chain_summary, window_hours
@@ -76,6 +78,8 @@ def answer(store: Store, parts: list[str], query: dict[str, str]) -> Answer | Do
             return {
                 "chains": [chain_summary(store.get(n)) for n in store.chains],
                 "default": store.default_chain,
+                "code_only": store.code_only,
+                "repo": REPO_URL,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
             }, 200
         if not parts:

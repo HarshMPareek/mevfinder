@@ -101,6 +101,13 @@ def make_handler(store: Store):
                 return self._text(seo.llms_txt(store), "text/plain; charset=utf-8")
             if store.public and url.path.startswith(("/explorer", "/explorer.html", "/explorer.js")):
                 return self.send_error(404)  # the ops explorer is private-only
+            if url.path.strip("/").split("/")[0] in store.code_only:
+                # a chain this site does not show (ARB_SITE_CHAINS): its old addresses lead to the page that says
+                # where the chain can be had
+                self.send_response(301)
+                self.send_header("Location", "/chains")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             if url.path in ("/explorer", "/explorer/"):
                 self.path = "/explorer.html"
                 return self._static()

@@ -1,7 +1,8 @@
 """Search-engine side of the site (MEV Finder): real page URLs (/base, /base/txs, /contact) served as the app's
 index.html with that page's title, description, canonical URL, social tags and structured data in the head, and a short
 server-rendered summary with the live numbers in <main> (crawlers read it; the app replaces it on load). Plus
-robots.txt and sitemap.xml. Of the detail pages only bots with counted cycles in the window are indexed and listed in
+robots.txt and sitemap.xml. A site that shows only some of the code's chains (ARB_SITE_CHAINS) also has /chains, the page
+that names the others and links to the repository. Of the detail pages only bots with counted cycles in the window are indexed and listed in
 the sitemap (each has its own numbers); transactions, blocks and unknown addresses stay noindex. The canonical host is ARB_SITE_URL (default https://mevfinder.com) whatever host served
 the request, so the bare IP never competes with the domain."""
 
@@ -18,6 +19,7 @@ from html import escape
 from pathlib import Path
 
 CONTACT_EMAIL = "info@mevfinder.com"
+REPO_URL = "https://github.com/HarshMPareek/mevfinder"  # where visitors get the chains a site does not show
 NAMES = {
     "ethereum": "Ethereum",
     "base": "Base",
@@ -59,6 +61,25 @@ def site_url() -> str:
 
 def name(chain: str) -> str:
     return NAMES.get(chain, chain.replace("-", " ").title())
+
+
+def names(chains) -> str:
+    """The chains' names as a phrase: "Ethereum and Base", "Ethereum, Base and BSC"."""
+    labels = [name(c) for c in chains]
+    return ", ".join(labels[:-1]) + (" and " if len(labels) > 1 else "") + labels[-1] if labels else ""
+
+
+def ordered(chains) -> list[str]:
+    """Chains in the site's order: Ethereum first, then as NAMES lists them, unknown ones last."""
+    order = list(NAMES)
+    return sorted(chains, key=lambda c: order.index(c) if c in order else len(order))
+
+
+def home_title(chains) -> str:
+    """The home page's title: the chains by name while they fit a search result's title, else their number."""
+    chains = ordered(chains)
+    where = f"for {names(chains)}" if 0 < len(chains) <= 2 else f"on {len(chains)} Chains"
+    return f"MEV Finder: Live MEV & Arbitrage Tracker {where}"
 
 
 def _money(x) -> str:
@@ -138,29 +159,31 @@ def _chain_line(store, chain: str) -> str:
 def page_for(path: str, store) -> dict | None:
     """The page a URL path names, or None when it is not a page (static files, API)."""
     parts = [p for p in path.split("/") if p]
-    order = list(NAMES)
-    chains = sorted(
-        store.chains, key=lambda c: order.index(c) if c in order else len(order)
-    )  # Ethereum first
+    chains = ordered(store.chains)  # Ethereum first
+    code_only = ordered(getattr(store, "code_only", ()))  # in the code, not shown by this site
     base = site_url()
     if not parts:
-        names = ", ".join(name(c) for c in chains[:-1]) + (
-            f" and {name(chains[-1])}" if len(chains) > 1 else ""
+        shown = names(chains)
+        more = (
+            f"<p>{escape(names(code_only))}: not shown here, supported by the open-source code. "
+            f'<a href="/chains">Other chains</a></p>'
+            if code_only
+            else ""
         )
         ssr = (
-            f'<section class="ssr"><h1>MEV Finder: live MEV and arbitrage on {escape(names)}</h1>'
-            f"<p>MEV Finder classifies every new block on six chains as it is made: atomic arbitrage, sandwiches, JIT "
+            f'<section class="ssr"><h1>MEV Finder: live MEV and arbitrage on {escape(shown)}</h1>'
+            f"<p>MEV Finder classifies every new block as it is made: atomic arbitrage, sandwiches, JIT "
             f"liquidity, liquidations and inventory arbitrage. It shows who extracted the value, what they paid the "
             f"block builder or sequencer, and what they kept, with every arbitrage cycle checked against the raw "
             f"receipts. Figures below cover the last {WINDOW_DAYS} days, or the time since that chain's live "
             f"data began if that is shorter.</p><ul>"
             + "".join(_chain_line(store, c) for c in chains)
-            + '</ul><p><a href="/contact">Contact</a></p></section>'
+            + f'</ul>{more}<p><a href="/contact">Contact</a></p></section>'
         )
         return {
-            "title": "MEV Finder: Live MEV & Arbitrage Tracker on 6 Chains",
+            "title": home_title(chains),
             "description": (
-                f"Live MEV on {names}: arbitrage, sandwiches, JIT, liquidations, "
+                f"Live MEV on {shown}: arbitrage, sandwiches, JIT, liquidations, "
                 "who made what and what builders got."
             ),
             "url": f"{base}/",
@@ -199,11 +222,28 @@ def page_for(path: str, store) -> dict | None:
                 },
             ],
         }
+    if parts == ["chains"] and code_only:
+        other, shown, repo = names(code_only), names(chains), REPO_URL
+        return {
+            "title": "Other Chains in the Open-Source Code | MEV Finder",
+            "description": (
+                f"This site shows {shown}. The open-source MEV Finder code also supports {other}: "
+                "get it from the repository and run it with your own node."
+            ),
+            "url": f"{base}/chains",
+            "ssr": (
+                f'<section class="ssr"><h1>Other chains</h1><p>This site shows {escape(shown)}.</p>'
+                f"<p>{escape(other)}: the MEV Finder code is open source and supports these chains too. Get it from "
+                f'the repository and run it with your own node: <a href="{escape(repo)}">{escape(repo)}</a></p><ul>'
+                + "".join(f'<li><a href="/{c}">{escape(name(c))} MEV tracker</a></li>' for c in chains)
+                + "</ul></section>"
+            ),
+            "jsonld": [_org()],
+        }
     if parts[0] == "learn":
         return {
             "title": "Learn: MEV and Arbitrage Explained | MEV Finder",
-            "description": "How MEV, arbitrage, sandwiches "
-            "and block building work on Ethereum, Base, BSC, Arbitrum, Optimism and Robinhood Chain.",
+            "description": f"How MEV, arbitrage, sandwiches and block building work on {names(chains)}.",
             "url": f"{base}/{'/'.join(parts[:2])}",
             "ssr": '<section class="ssr"><h1>Learn</h1></section>',
             "jsonld": [_org()],
@@ -412,7 +452,7 @@ def robots_txt() -> str:
     Training-only AI crawlers are asked to stay out (Cloudflare also blocks them)."""
     training = "".join(f"User-agent: {b}\n" for b in TRAINING_BOTS)
     return (
-        f"# MEV Finder: live MEV and arbitrage on six chains. A plain guide to the site: {site_url()}/llms.txt\n"
+        f"# MEV Finder: live MEV and arbitrage, block by block. A plain guide to the site: {site_url()}/llms.txt\n"
         f"User-agent: *\nAllow: /\nDisallow: /explorer\n\n{training}Disallow: /\n\nSitemap: {site_url()}/sitemap.xml\n"
     )
 
@@ -421,13 +461,13 @@ def llms_txt(store) -> str:
     """https://llmstxt.org: what the site is and how to find things on it, for AI assistants and agents. Pages and what
     they show only, no internals."""
     base = site_url()
-    order = list(NAMES)
-    chains = sorted(store.chains, key=lambda c: order.index(c) if c in order else len(order))
+    chains = ordered(store.chains)
+    code_only = ordered(getattr(store, "code_only", ()))
     lines = [
         "# MEV Finder",
         "",
-        "> MEV Finder tracks MEV (maximal extractable value) live on Ethereum, Base, BNB Smart Chain, Arbitrum, "
-        "Optimism and Robinhood Chain. Every new block is classified as it is produced: atomic arbitrage, "
+        f"> MEV Finder tracks MEV (maximal extractable value) live on {names(chains)}. "
+        "Every new block is classified as it is produced: atomic arbitrage, "
         "sandwiches, JIT liquidity, liquidations and inventory arbitrage, with who extracted the value, what they "
         "paid the block builder or sequencer, and what they kept.",
         "",
@@ -468,6 +508,14 @@ def llms_txt(store) -> str:
         "",
         "## Other",
         "",
+        *(
+            [
+                f"- [Other chains]({base}/chains): {names(code_only)} are not shown on this site; the open-source "
+                f"code supports them: {REPO_URL}"
+            ]
+            if code_only
+            else []
+        ),
         f"- [Learn]({base}/learn): how MEV and arbitrage work",
         f"- [Contact]({base}/contact): data and API access, research, partnerships, corrections: {CONTACT_EMAIL}",
         f"- [Sitemap]({base}/sitemap.xml)",
@@ -497,6 +545,8 @@ def csp(html: str) -> str:
 def sitemap_xml(store) -> str:
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     urls = [("/", "hourly", "1.0"), ("/contact", "monthly", "0.4")]
+    if getattr(store, "code_only", ()):
+        urls.append(("/chains", "monthly", "0.3"))
     for c in store.chains:
         urls += [
             (f"/{c}", "hourly", "0.9"),
