@@ -26,7 +26,7 @@ CYCLE_TYPES = {
 
 def _keep_warm(store, name: str, once: bool = False) -> None:
     """Compute the views a visitor's first page needs before anyone asks, and keep them fresh, for one live chain (one
-    thread per chain, so a restart warms all six at once): the chain list's summary and, in the site's default window,
+    thread per chain, so a restart warms them all at once): the chain list's summary and, in the site's default window,
     the overview (summary, days, bots, economics, recent and largest transactions), status, latest blocks and first
     list pages. A fresh value costs nothing; a stale one is recomputed in the background (liveui.cached), so a visitor
     never waits on the stores' aggregates. Without it the first visitor after 10 quiet minutes, or after the window

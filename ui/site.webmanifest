@@ -1,7 +1,7 @@
 {
   "name": "MEV Finder",
   "short_name": "MEV Finder",
-  "description": "Live MEV and arbitrage tracker for Ethereum, Base, BSC, Arbitrum, Optimism and Robinhood Chain.",
+  "description": "Live MEV and arbitrage tracker, block by block.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0a1832",

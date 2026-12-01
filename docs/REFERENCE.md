@@ -30,6 +30,8 @@ uv sync --locked
 ./arb ui --stop                                   # stop the dashboard (it holds every report in memory, ~1-2 GB); ./arb ui --status shows if one runs
                                                   # chain tabs in the header switch the chain; the URL carries it (/#/ethereum, /explorer#/ethereum), the last pick
                                                   # is remembered in the browser, and a fresh browser opens on $ARB_CHAIN (else base) like the CLI
+                                                  # ARB_SITE_CHAINS=ethereum,base (environment or .env): the site shows only these chains; the others are
+                                                  # named on its /chains page with a link to the repository, and their old addresses redirect there
                                                   # http://127.0.0.1:8787/explorer  Etherscan-style explorer per chain: type a block, a range (≤ 60 blocks),
                                                   # a tx hash or a UTC time; unscanned blocks are downloaded and classified on request (never continuously);
                                                   # every block and transaction page carries its proof (transfers, internal calls, route, verdict, file hashes)
