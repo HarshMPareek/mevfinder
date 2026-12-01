@@ -12,7 +12,7 @@ from arbkit.cli.parser import parse_blocks, parser
 from arbkit.cli.reports import save_report
 from arbkit.cli.terminal import show_report
 from arbkit.scan.block import classify_block
-from arbkit.scan.bundle import download_bundle, validate_bundle
+from arbkit.scan.bundle import download_bundle, served_header, validate_bundle
 from arbkit.scan.scanner import Scanner, summarize
 from arbkit.value.fees import receipt_fees, units
 from mevlab.rpc import RpcError
@@ -163,6 +163,25 @@ async def test_trace_status_disagreement_not_reported_as_verified():
     rows = await classify_block(SPEC, block, receipts, RESOLVER, None, WrongTrace())
     assert rows[0]["assessment"] == "event_candidate"
     assert rows[0]["trace"]["status"] == "unavailable"
+
+
+async def test_a_block_the_node_has_pruned_reads_as_not_served_and_other_errors_still_raise():
+    # reth answers a block before its history window with error 4444 (geth and BSC snapshots answer null): the scan
+    # then classifies the cached copy instead of failing the block
+    class Node:
+        def __init__(self, answer):
+            self.answer = answer
+
+        async def get_block(self, number, full):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    assert await served_header(Node({"hash": "0x1"}), 5) == {"hash": "0x1"}
+    assert await served_header(Node(None), 5) is None
+    assert await served_header(Node(RpcError(4444, "pruned history unavailable")), 5) is None
+    with pytest.raises(RpcError):
+        await served_header(Node(RpcError(-1, "RPC connection failed; check connectivity and .env")), 5)
 
 
 async def test_batch_receipt_fallback():

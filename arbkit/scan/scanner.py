@@ -11,7 +11,7 @@ from arbkit.chain.rpc import SafeRpc
 from arbkit.chain.settings import Settings
 from arbkit.files import read_json, write_json
 from arbkit.scan.block import BlockContext, classify_block
-from arbkit.scan.bundle import decode_extra_data, download_bundle, validate_bundle
+from arbkit.scan.bundle import decode_extra_data, download_bundle, served_header, validate_bundle
 from arbkit.scan.pools import HistoricalPools
 from arbkit.value.fees import units
 from arbkit.value.pricing import PriceBook, value_rows
@@ -130,12 +130,13 @@ class Scanner:
         from_pruned_cache = False
         if cache.exists() and not refresh:
             bundle = read_json(cache)
-            header = await rpc.get_block(number, False)
+            header = await served_header(rpc, number)
             if header and header["hash"] == bundle["block"]["hash"]:
                 block, receipts = bundle["block"], bundle["receipts"]
             elif header is None:
-                # The node no longer serves this block (a snapshot without old history, BSC): the cached bundle was
-                # checked against a node when it was saved, and validate_bundle re-checks it below.
+                # The node no longer serves this block (a snapshot without old history: BSC answers null, reth error
+                # 4444): the cached bundle was checked against a node when it was saved, and validate_bundle
+                # re-checks it below.
                 block, receipts = bundle["block"], bundle["receipts"]
                 from_pruned_cache = True
             else:
