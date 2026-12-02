@@ -115,6 +115,21 @@ async def fetch_trace(trace_rpc, tx_hash, path, refresh):
     return trace
 
 
+PRUNED_HISTORY = 4444  # EIP-4444: the node has pruned the history the call needs
+
+
+async def served_header(rpc, number):
+    """The block's header as the node has it now, or None when the node no longer serves the block. Nodes say that in
+    two ways: a null result (geth, a BSC snapshot without old history) or error 4444 "pruned history unavailable"
+    (reth: a Base full node keeps block bodies for its last 13,392,000 blocks). Any other error is raised."""
+    try:
+        return await rpc.get_block(number, False)
+    except RpcError as exc:
+        if exc.code != PRUNED_HISTORY:
+            raise
+        return None
+
+
 async def download_bundle(rpc, number):
     block = await rpc.get_block(number, True)
     if not block:
